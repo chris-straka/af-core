@@ -3,7 +3,7 @@ name = "af-core"
 version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-description = "Engine-agnostic deterministic game-audio DSP, ITU-R BS.1770-4 loudness, and wordless formant voice synthesis"
+description = "Engine-agnostic deterministic game-audio DSP, and ITU-R BS.1770-4 loudness"
 repository = "https://github.com/chris-straka/af-core"
 
 [features]

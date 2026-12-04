@@ -17,7 +17,6 @@ use crate::playthrough::{
     check_with_telemetry, BusDuckTelemetry, MixTelemetry, PlaythroughLimits, BLOCK_SECS,
 };
 use crate::rng::SeededRng;
-use crate::voice::{synthesize_utterance, VoiceMood, VoiceRegister};
 use crate::wav::{read_wav_any, write_wav, WavSpec};
 
 /// Minimum excerpt duration (seconds) so a 3 s dropout and a sustained talk phrase fit cleanly.
@@ -279,20 +278,32 @@ struct RenderedClip {
     telemetry: Option<MixTelemetry>,
 }
 
-/// Build a sustained ~2.4 s wordless talk cue using `af_core::voice`.
+/// A sustained ~2.4 s wordless talk stand-in: twelve seeded syllables
+/// (a fundamental with two soft harmonics under a raised-cosine arch),
+/// pitched around a speaking voice and paused between.
 fn build_talk_cue(sr: u32, variant: usize, seed: u32) -> Result<Vec<f32>> {
-    let (reg, mood_a, mood_b) = if variant == 0 {
-        (VoiceRegister::Mid, VoiceMood::Plain, VoiceMood::Glad)
-    } else {
-        (VoiceRegister::High, VoiceMood::PlainB, VoiceMood::Sly)
-    };
-    let u1 = synthesize_utterance(reg, mood_a, seed.wrapping_add(11), 6, sr)?;
-    let u2 = synthesize_utterance(reg, mood_b, seed.wrapping_add(29), 6, sr)?;
-    let pause = (sr as f64 * 0.08).round() as usize;
-    let mut cue = Vec::with_capacity(u1.len() + pause + u2.len());
-    cue.extend_from_slice(&u1);
-    cue.resize(cue.len() + pause, 0.0);
-    cue.extend_from_slice(&u2);
+    const SYLLABLES: usize = 12;
+    let base_hz = if variant == 0 { 196.0f32 } else { 247.0 };
+    let mut rng = SeededRng::new(seed.wrapping_add(11));
+    let syl = (sr as f64 * 0.16).round() as usize;
+    let gap = (sr as f64 * 0.04).round() as usize;
+    let mut cue = Vec::with_capacity(SYLLABLES * (syl + gap));
+    for _ in 0..SYLLABLES {
+        let start_hz = base_hz * 2f32.powf(rng.range_f32(-3.0, 3.0) / 12.0);
+        let end_hz = start_hz * 2f32.powf(rng.range_f32(-2.0, 2.0) / 12.0);
+        let amp = rng.range_f32(0.7, 1.0);
+        let mut phase = 0.0f32;
+        for i in 0..syl {
+            let u = i as f32 / syl as f32;
+            phase += std::f32::consts::TAU * (start_hz + (end_hz - start_hz) * u) / sr as f32;
+            let tone = phase.sin() + 0.3 * (2.0 * phase).sin() + 0.1 * (3.0 * phase).sin();
+            cue.push(0.45 * amp * tone * (std::f32::consts::PI * u).sin());
+        }
+        cue.resize(cue.len() + gap, 0.0);
+    }
+    if cue.iter().any(|x| !x.is_finite()) {
+        return Err(AfError::BadFormat("talk cue is not finite".to_string()));
+    }
     Ok(cue)
 }
 

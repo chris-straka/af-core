@@ -30,7 +30,6 @@ pub mod reverb;
 pub mod rng;
 pub mod scheduler;
 pub mod spatial;
-pub mod voice;
 pub mod wav;
 
 pub use error::{AfError, Result};

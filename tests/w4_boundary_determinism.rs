@@ -29,9 +29,6 @@ use af_core::scheduler::{Scheduler, SchedulerEvent};
 use af_core::spatial::{
     lowpass_coeff, place_emitter, Attenuation, AttenuationCurve, Listener, Occlusion, Vec3,
 };
-use af_core::voice::{
-    synthesize_utterance, synthesize_voice, MouthShape, VoiceMood, VoiceRegister, VoiceSpec,
-};
 use af_core::wav::{read_wav, read_wav_any, write_wav, WavSpec};
 use af_core::AfError;
 
@@ -58,31 +55,6 @@ fn repeat_run_bit_exact_determinism_across_all_dsp() {
             r2.range_f32(-3.5, 7.25).to_bits()
         );
     }
-
-    // 2. Voice
-    let v_spec = VoiceSpec {
-        register: VoiceRegister::Mid,
-        duration_secs: 0.35,
-        pitch_keys: vec![(0.0, -2.0), (0.2, 3.0), (0.35, 0.5)],
-        amp_keys: vec![(0.0, 0.0), (0.04, 1.0), (0.35, 0.0)],
-        shape_keys: vec![(0.0, MouthShape::A), (0.2, MouthShape::O)],
-        breath: 0.25,
-        rough: 0.4,
-        tilt: 1.5,
-        breath_band_keys: vec![(0.0, 1200.0), (0.35, 2400.0)],
-        peak: 0.6,
-        seed: 77,
-    };
-    assert_bits_eq(
-        &synthesize_voice(&v_spec, 48_000).unwrap(),
-        &synthesize_voice(&v_spec, 48_000).unwrap(),
-        "voice",
-    );
-    assert_bits_eq(
-        &synthesize_utterance(VoiceRegister::Low, VoiceMood::Angry, 9, 3, 48_000).unwrap(),
-        &synthesize_utterance(VoiceRegister::Low, VoiceMood::Angry, 9, 3, 48_000).unwrap(),
-        "utterance",
-    );
 
     // 3. Footstep
     for s in ALL_SURFACES {
@@ -694,49 +666,7 @@ fn spatial_and_occlusion_extreme_coordinates_and_rates() {
 }
 
 #[test]
-fn voice_and_footstep_boundary_and_extreme_inputs() {
-    // Voice extreme semitone pitch shift and extreme key values must not produce NaN/Inf.
-    let spec = VoiceSpec {
-        register: VoiceRegister::High,
-        duration_secs: 0.05,
-        pitch_keys: vec![(0.0, 2000.0), (0.05, -2000.0)],
-        amp_keys: vec![(0.0, 1.0), (0.05, 1.0)],
-        shape_keys: vec![(0.0, MouthShape::A)],
-        breath: 0.2,
-        rough: 0.5,
-        tilt: 1.6,
-        breath_band_keys: vec![(0.0, f32::MAX)],
-        peak: 0.5,
-        seed: 1,
-    };
-    let pcm = synthesize_voice(&spec, 8_000).unwrap();
-    assert!(pcm
-        .iter()
-        .all(|v| v.is_finite() && (-1.0..=1.0).contains(v)));
-
-    // Single-sample voice at 8 kHz (1/8000 s).
-    let one_sample = VoiceSpec {
-        duration_secs: 1.0 / 8000.0,
-        ..spec.clone()
-    };
-    let pcm1 = synthesize_voice(&one_sample, 8_000).unwrap();
-    assert_eq!(pcm1.len(), 1);
-    assert!(pcm1[0].is_finite());
-
-    // Opposite-sign huge pitch keys and huge amp keys must not produce NaN or zero-out signal.
-    let huge_keys = VoiceSpec {
-        duration_secs: 0.05,
-        pitch_keys: vec![(0.0, -3e38), (0.05, 3e38)],
-        amp_keys: vec![(0.0, 1e38), (0.05, 1e38)],
-        ..spec
-    };
-    let pcm_hk = synthesize_voice(&huge_keys, 8_000).unwrap();
-    assert!(pcm_hk.iter().all(|v| v.is_finite()));
-    assert!(
-        pcm_hk.iter().any(|&v| v.abs() > 0.1),
-        "huge amp keys should normalize cleanly instead of overflowing to 0"
-    );
-
+fn footstep_and_rng_boundary_and_extreme_inputs() {
     let mut rng = SeededRng::new(u32::MAX);
     for _ in 0..16 {
         assert!(rng.range_f32(-f32::MAX, f32::MAX).is_finite());
